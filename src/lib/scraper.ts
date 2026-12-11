@@ -462,7 +462,11 @@ export async function getChapterImages(
 
     const chapters = toChapters(data.otherChapters);
     const index = chapters.findIndex((chapter) => chapter.slug === chapterSlug);
-    const pageCount = Number(data.pageCount ?? 0);
+    const pageCountRaw = Number(data.pageCount ?? 0);
+    const trapCount = Array.isArray(data.chapters)
+      ? data.chapters.filter((c): c is string => typeof c === "string" && c.includes("/v1/manga/img/trap/")).length
+      : 0;
+    const pageCount = Number.isInteger(pageCountRaw) && pageCountRaw > 0 ? pageCountRaw : trapCount;
 
     let images: string[] = [];
     if (Number.isInteger(pageCount) && pageCount > 0) {
