@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import type { Chapter, ChapterDetail } from "@/src/types";
 import { getImageUrls } from "@/src/lib/utils";
 import { SafeImage } from "@/src/components/SafeImage";
@@ -24,35 +24,19 @@ export default function Reader({ slug, chapterId, data }: Props) {
   const [readChapters] = useState(() => getReadChapters());
   const [autoScrollEnabled, setAutoScrollEnabled] = useState(false);
   const [autoScrollSpeed, setAutoScrollSpeed] = useState(0.5);
-  // Setiap gambar butuh sesi tanda tangan baru, dan CDN menolak request bersamaan.
-  const [images, setImages] = useState<string[]>([])
-  const imageDone = useRef<() => void>(() => {})
+  // Ambil URL gambar segar sekali saat mount (server sign URL; browser yang memuat langsung dari CDN).
+  const [images, setImages] = useState<string[]>(data.images ?? [])
 
   useEffect(() => {
     let alive = true
-    const collected: string[] = []
-    ;(async () => {
-      for (let i = 0; i < data.images.length; i++) {
-        if (!alive) return
-        let url = data.images[i]
-        try {
-          const r = await fetch(
-            `/api/komik/${encodeURIComponent(slug)}/${encodeURIComponent(chapterId)}?_=${i}`,
-          )
-          const fresh: ChapterDetail = await r.json()
-          url = fresh.images?.[i] || url
-        } catch {}
-        if (!alive) return
-        collected.push(url)
-        setImages([...collected])
-        await new Promise<void>(resolve => {
-          imageDone.current = resolve
-          setTimeout(resolve, 20000)
-        })
-      }
-    })()
+    fetch(`/api/komik/${encodeURIComponent(slug)}/${encodeURIComponent(chapterId)}?_=${Date.now()}`, { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : Promise.reject()))
+      .then((fresh: ChapterDetail) => {
+        if (alive && fresh.images?.length) setImages(fresh.images)
+      })
+      .catch(() => {})
     return () => { alive = false }
-  }, [slug, chapterId, data.images])
+  }, [slug, chapterId])
 
   useEffect(() => {
     if (!autoScrollEnabled) return;
@@ -146,21 +130,14 @@ export default function Reader({ slug, chapterId, data }: Props) {
         ) : (
           images.map((img, i) => {
             const urls = getImageUrls(img)
-            const next = () => {
-              const done = imageDone.current
-              imageDone.current = () => {}
-              done()
-            }
             return (
               <div key={i} className="w-full bg-black/20">
                 <SafeImage
-                  src={urls.proxy}
-                  proxySrc={urls.direct}
+                  src={urls.direct}
+                  proxySrc={urls.proxy}
                   alt={`${chapterId} - Page ${i + 1}`}
                   className="w-full h-auto mx-auto"
-                  loading="eager"
-                  onLoad={next}
-                  onError={next}
+                  loading={i < 2 ? "eager" : "lazy"}
                 />
               </div>
             )
